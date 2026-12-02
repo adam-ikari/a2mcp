@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [omp, extension, mcp]
 created: "2026-09-10T09:16:34"
-updated: "2026-11-27T16:40:01"
+updated: "2026-12-02T08:46:20"
 ---
 
 <!-- compiled_truth -->
@@ -1301,4 +1301,16 @@ baseUrl 选 `http://a2mcp.invalid/v1`（RFC 6761 保留域），不是 `127.0.0.
   kind: reversal
   summary: "推翻同日两条 evidence 的「代码尚未修复」：src/tunnel.ts 的 QUICK_URL 已加 (?!api\\.) 负向前瞻，api.trycloudflare.com 不再冒充 quick tunnel 地址。回归测试先在坏代码上返回 https://api.trycloudflare.com 失败、修复后 tunnel.test 5/5 通过；全套 bun test 281 pass、2 fail 与 typecheck 报错经 stash 基线确认均为既有版本不匹配（node_modules 18.18.3、host omp 19.0.1 对 pin 18.12.1），与本改动无关。"
   source: "红绿测试：test/tunnel.test.ts 新用例 + src/tunnel.ts 修复（2026-11-27）"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-02T08:45:51
+  kind: evidence
+  summary: "实测：钉住的 dufs 0.46.0 在上传中断后不留残片。两种路径都量过——直连 curl 限速中断（20 MB 只传约 3 MB）后目标文件不存在、重发 PUT 201；经桥代理中断时桥抛 AbortError: The connection was closed.、dufs 侧仍无文件、重发 201。推翻了此前「中断留下非空残片、重传撞 403」的假设：文件无法完整传输的真正障碍不是残片，而是桥的 502 固定说『share may have closed』，把调用方引去重开共享而不是原样重传。"
+  source: "本机 dufs 0.46.0 实验 /tmp/opencode/residual-probe.sh 与经桥探针 /tmp/opencode/proxy-residual.ts（2026-12-02）"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-02T08:46:20
+  kind: decision
+  summary: "502 回包改为按『共享是否还在』分类：src/server.ts 的 proxyXfer 在 catch 里再读一次 deps.xfer.target()，还在则 code=upstream_failed、retryable=true、正文说原样重发；不在则 code=share_closed、retryable=false、正文说先重新 xfer_share。判据是上面的 dufs 无残片实测：共享还在时重传安全且能传完，误报共享关了会把调用方引向一条传不完文件的路。真实原因与 upstream 地址仍只进宿主 stderr，回包不给机器布局。红绿核验：先加两条断言在旧代码上得到 code=undefined 而红，改后 xfer-route 22/22、全套 282 pass / 2 项既有版本守卫失败、lint 干净。回包字段变化按仓库判据占 minor 位。"
+  source: "src/server.ts:278-305、test/xfer-route.test.ts、docs/protocol.md（2026-12-02）"
   affects: [a2a-mcp-bridge]
