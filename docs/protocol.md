@@ -182,7 +182,7 @@ providers:
 - 共享不再有公网那一半：桥把 `dufs` 反向下代理到自己端点的 `/xfer/` 路由上，`url` 就是那条路由，`port` 是 `dufs` 自己听的回环端口。回包是一行紧凑 JSON：不缩进，也不附 `curl` 用法——它是给模型读的，缩进与拿不到 token 的示例命令都只是在花上下文。
 - `publicUrl` 是同一个 `/xfer/` 路由在操作员那条隧道上的地址，`null` 表示隧道没开。**它读的是现成状态，不新增暴露面**：隧道是 `/a2mcp tunnel` 开的，工具既不开也不关它；主机名本来就不是秘密（隧道那节的审计里就写着它）。读的是调用那一刻的状态——隧道在共享期间开或关，`xfer_status` 立刻跟着变。隧道没开时 `publicUrl` 就是 `null`；要够到路由，用 SSH 端口转发到桥端口，或者请操作员跑 `/a2mcp tunnel`。调用方不该为此自己起一条隧道或第二个文件服务器：那条主机名不在这份 token 后面，等于把文件放到公网上——提示词里写明了这一条。
 - 回包里如果还出现 `user` / `secret` / `host` 三个字段，那不是调用方自己起的隧道，是宿主还跑着 0.6.0 之前的版本（那版每次共享自带一条 cloudflared）：判据是 `initialize` 回的 `serverInfo.version`。
-- 代理的契约（`src/server.ts` 的 `proxyXfer`）：`/xfer` 前缀之后的路径、方法、query 与正文**逐字转发**（`?json` 可用，没有单请求大小上限）；`Authorization` 一律换成桥为这次共享生成的 basic-auth 对，调用方带什么都不影响；逐跳头两边都删，回包额外删 `www-authenticate`；`Accept-Encoding` 改写为 `identity`，避免上游压缩后桥再压缩一遍；`redirect: "manual"`，上游的 3xx 原样报给调用方而不是由桥跟着跑。`dufs` 起不来或共享已经关掉，回 `502`，端口号只进宿主 stderr。
+- 代理的契约（`src/server.ts` 的 `proxyXfer`）：`/xfer` 前缀之后的路径、方法、query 与正文**逐字转发**（`?json` 可用，没有单请求大小上限）；`Authorization` 一律换成桥为这次共享生成的 basic-auth 对，调用方带什么都不影响；逐跳头两边都删，回包额外删 `www-authenticate`；`Accept-Encoding` 改写为 `identity`，避免上游压缩后桥再压缩一遍；`redirect: "manual"`，上游的 3xx 原样报给调用方而不是由桥跟着跑。`dufs` 起不来或共享已经关掉，回 `502`，端口号只进宿主 stderr。回包按「共享是否还在」分两种：还在时 `code: "upstream_failed"`、`retryable: true`，正文说重发同一请求；在请求期间关掉的时 `code: "share_closed"`、`retryable: false`，正文说先重新 `xfer_share`。统一说「共享关了」是错的——调用方自己断开上传时桥拿到 `AbortError`，共享仍在，把它引去重开共享就走了一条传不完文件的路。
 - 路径逐字转发靠的是 `dufs --path-prefix /xfer`：目录列表里的绝对引用、`?json` 的 `uri_prefix`、WebDAV 的 `D:href` 都带着前缀，跟着一个链接不会掉出路由。不加这个旗标时它们写成根绝对路径（`/__dufs_v0.46.0__/index.css`、`/up.txt`），代理剥掉前缀就全指错地方——这一条是 0.46.0 真机量出来的，`test:obtain` 与 `test:install` 每轮各验一次。
 - 桥只向文件服务器要了上传（`--allow-upload`），`DELETE` 与 `MOVE` 回 403；`MKCOL`、`PROPFIND`、Range 与目录列表是 `dufs` 自带的能力。上传的分块写法也是 `dufs` 的：第一块 `PUT` 建文件，之后每块 `PATCH` 带 `X-Update-Range: append` 追加；PATCH 一个不存在的文件是 404，覆盖一个已存在且非空的文件需要 `--allow-delete`，桥不开，所以那条路是 403。**那条路由说的是 WebDAV**——在 HTTP 上搬文件的标准协议，桥不自带字节协议，只是把一个现成的 WebDAV 服务器挂在自己端口后面：任何能发 `Authorization: Bearer <token>` 的 WebDAV 客户端（`rclone`、`curl`、自己写的 HTTP 客户端）都能挂它，GET 下行、PUT 上行、PROPFIND 列目录、Range 续传。浏览器加不了那个头，所以它拿到的与不带 token 的人一样是 401。
 - 同一时刻只有一个共享：第二次 `xfer_share` 先关掉前一个，回包 `replaced: true`。
@@ -203,7 +203,7 @@ curl -fL -T LOCAL -H "Authorization: Bearer $A2MCP_TOKEN" "$ROUTE/path/to/file" 
 curl -fL -X PROPFIND -H "Depth: 1" -H "Authorization: Bearer $A2MCP_TOKEN" "$ROUTE/"   # 列目录
 ```
 
-`-C -` 从本地文件末尾发 Range，下载中断后接着要；`416` 表示本地已经完整。**上传的断点在标准 WebDAV 客户端里用不上**：中断后从零重来。`dufs` 自己的 `PATCH` + `X-Update-Range: append` 可以追加续传，但那个头不是 WebDAV，`curl` 不会发；能发这个头的客户端才能续上传。桥自己这边没有大小上限——它取消了 128 MB 的请求体上限，因为按一个调用方猜不到的数字截断，与传出一个坏文件是同一种失败；代价是 Bun 会为每个在途上传缓冲一份请求体，而持 token 的人本来就被当作可信。上传不覆盖非空远端文件（`--allow-upload` 的边界），覆盖要先在宿主上删。共享只活默认一小时，更长的传输中途会丢路由；重新 `xfer_share` 同一条路径后，下载可以接着续。
+`-C -` 从本地文件末尾发 Range，下载中断后接着要；`416` 表示本地已经完整。**上传的断点在标准 WebDAV 客户端里用不上**：中断后从零重来。`dufs` 自己的 `PATCH` + `X-Update-Range: append` 可以追加续传，但那个头不是 WebDAV，`curl` 不会发；能发这个头的客户端才能续上传。从零重来不会撞上不覆盖非空文件的 403——2026-12-02 在钉住的 dufs 0.46.0 上量过两种路径：直连与经桥代理，中断的 PUT 都在目标位置没留下文件，紧接着重发是 201。桥自己这边没有大小上限——它取消了 128 MB 的请求体上限，因为按一个调用方猜不到的数字截断，与传出一个坏文件是同一种失败；代价是 Bun 会为每个在途上传缓冲一份请求体，而持 token 的人本来就被当作可信。上传不覆盖非空远端文件（`--allow-upload` 的边界），覆盖要先在宿主上删。共享只活默认一小时，更长的传输中途会丢路由；重新 `xfer_share` 同一条路径后，下载可以接着续。
 
 上限在桥外面还有一道。`$ROUTE` 取的是 `publicUrl` 时，请求体要过 Cloudflare 边缘，超过 100 MB（Free/Pro；Business 200 MB）就被拒；回包不限，所以下载多大都不受影响。更大的上传按边缘切片，每片都是普通 PUT：
 

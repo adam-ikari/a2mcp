@@ -376,24 +376,51 @@ describe("/xfer at the dispatch order", () => {
 		expect(last().method).toBe("HEAD");
 	});
 
-	test("a file server that stopped answering is 502, with the reason kept off the wire", async () => {
+	test("a failed request on a live share is a retryable 502, without the wrong 'share closed' guess", async () => {
 		reset();
-		// The port belongs to nothing: what `close()` leaves behind for a client whose
-		// share closed under it (TTL, xfer_stop, or a bridge that is going away).
+		// The share is still registered; only this one request failed. That is the
+		// shape of a caller dropping its own connection mid-upload: the bridge sees
+		// AbortError, dufs keeps no partial file, and a repeat of the same request
+		// succeeds (measured against the pinned dufs 0.46.0, 2026-12-02).
 		shared = { port: 1, baseUrl: "http://127.0.0.1:1", auth: INTERNAL };
 		const logged: string[] = [];
 		const realError = console.error;
 		console.error = (...args: unknown[]) => logged.push(args.join(" "));
-		// The proxy answers 502 rather than throwing, so the restore below is reached.
 		const res = await via("xfer/x.txt");
 		console.error = realError;
 		expect(res.status).toBe(502);
-		const body = ((await res.json()) as { error: string }).error;
-		expect(body).toContain("file server is not answering");
-		expect(body).not.toContain("127.0.0.1");
-		// The log is where the actionable half goes: which port refused, and in words.
+		const body = (await res.json()) as { error: string; code: string; retryable: boolean };
+		expect(body.code).toBe("upstream_failed");
+		expect(body.retryable).toBe(true);
+		expect(body.error).toContain("repeat the request");
+		expect(body.error).not.toContain("share may have closed");
+		expect(body.error).not.toContain("127.0.0.1");
+		// The reason still goes to the host log, with the upstream address.
 		expect(logged.join(" ")).toContain("127.0.0.1:1");
-		expect(logged.join(" ")).toContain("Unable to connect");
+	});
+
+	test("a share that closed under the request is a non-retryable 502 with a new-share action", async () => {
+		reset();
+		shared = { port: 1, baseUrl: "http://127.0.0.1:1", auth: INTERNAL };
+		const original = xfer.target;
+		let reads = 0;
+		// First read finds the share and starts the request; the second, in the
+		// failure path, sees that xfer_stop / TTL took it away in between.
+		xfer.target = () => (++reads === 1 ? shared : null);
+		const realError = console.error;
+		console.error = () => {};
+		let res: Response;
+		try {
+			res = await via("xfer/x.txt");
+		} finally {
+			xfer.target = original;
+			console.error = realError;
+		}
+		expect(res.status).toBe(502);
+		const body = (await res.json()) as { error: string; code: string; retryable: boolean };
+		expect(body.code).toBe("share_closed");
+		expect(body.retryable).toBe(false);
+		expect(body.error).toContain("xfer_share");
 	});
 
 	test("the MCP surface is unchanged while a share is live", async () => {

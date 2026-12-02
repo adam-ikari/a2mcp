@@ -276,13 +276,34 @@ export async function startServer(
 				redirect: "manual",
 			});
 		} catch (e) {
-			// The usual cause is a share that closed mid-request: TTL, xfer_stop, or the
-			// port released under a client still sending. The reason and the port go to the
-			// log, not the response — a 502 body naming its own upstream tells a token
-			// holder nothing they can act on and everything about this machine's layout.
-			// The URL is spelled out because the error Bun raises does not carry it.
+			// The reason and the port go to the log, not the response: a 502 body naming
+			// its own upstream tells a token holder nothing they can act on and everything
+			// about this machine's layout. What the caller does need is the next step, and
+			// that depends on a fact the bridge can check -- whether the share is still
+			// registered. Guessing "the share closed" from any failure was wrong in the
+			// common case: a caller dropping its own connection mid-upload raises
+			// AbortError while the share stays up, and telling it to open a new share sent
+			// it down a path that could never finish the file. The pinned file server keeps
+			// no partial upload on an interrupted PUT (measured 2026-12-02), so a live
+			// share means the same request can simply be repeated.
 			console.error("[a2mcp] /xfer cannot reach", upstream, "—", e);
-			return json(502, { error: "the file server is not answering — the share may have closed" });
+			const now = deps.xfer?.target();
+			const live = now !== null && now !== undefined;
+			return json(
+				502,
+				live
+					? {
+							error:
+								"the file server did not answer — repeat the request; an interrupted upload leaves no partial file",
+							code: "upstream_failed",
+							retryable: true,
+						}
+					: {
+							error: "the share closed under this request — call xfer_share again, then repeat the request",
+							code: "share_closed",
+							retryable: false,
+						},
+			);
 		}
 		const out = new Headers(res.headers);
 		for (const h of HOP_BY_HOP) out.delete(h);
