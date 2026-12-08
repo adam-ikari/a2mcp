@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [omp, extension, mcp]
 created: "2026-09-10T09:16:34"
-updated: "2026-12-02T08:46:20"
+updated: "2026-12-08T11:47:53"
 ---
 
 <!-- compiled_truth -->
@@ -1313,4 +1313,28 @@ baseUrl 选 `http://a2mcp.invalid/v1`（RFC 6761 保留域），不是 `127.0.0.
   kind: decision
   summary: "502 回包改为按『共享是否还在』分类：src/server.ts 的 proxyXfer 在 catch 里再读一次 deps.xfer.target()，还在则 code=upstream_failed、retryable=true、正文说原样重发；不在则 code=share_closed、retryable=false、正文说先重新 xfer_share。判据是上面的 dufs 无残片实测：共享还在时重传安全且能传完，误报共享关了会把调用方引向一条传不完文件的路。真实原因与 upstream 地址仍只进宿主 stderr，回包不给机器布局。红绿核验：先加两条断言在旧代码上得到 code=undefined 而红，改后 xfer-route 22/22、全套 282 pass / 2 项既有版本守卫失败、lint 干净。回包字段变化按仓库判据占 minor 位。"
   source: "src/server.ts:278-305、test/xfer-route.test.ts、docs/protocol.md（2026-12-02）"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-02T09:26:39
+  kind: evidence
+  summary: "方法 2（持有文件一侧起 server + 自己的 quick tunnel，宿主 GET 拉回）可行性实测：本机 cloudflared 2026.10.1 起 quick tunnel 直接失败，stderr 报 'quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed'（2026-12-02，timeout 20s，URL 参数指向 127.0.0.1:1）。此前 brain 记的『从发布端 curl 回 trycloudflare.com 报证书错误』是更后面的一步，这次连隧道都拿不到。推翻的方向：把二进制内置到插件（git checkout 12.5 MiB dufs 全平台 / 约 212 MiB 加 cloudflared）与『安装时预装』均被操作者否掉，最终选调用方侧运行时下载，并要求推翻 2026-10-26 的『不要自己起隧道』边界写进提示词。当前状态：提示词尚未改，方法 2 的宿主侧拉取没有真机证据。"
+  source: "本机 cloudflared 实测 /tmp/opencode/reverse-get-probe.sh 与直接调用（2026-12-02）；操作者三轮裁决"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-02T09:49:59
+  kind: reversal
+  summary: "推翻 2026-10-26『不要自己起隧道/暴露自己的机器』边界：操作者裁决（decision 261202-092702）要求按方法 2 写提示词，允许调用方在自己一侧起静态 server + 自己的 quick tunnel 供宿主 GET。落点为 src/instructions.ts 与两份 README 的逐字同步提示词块（4269 字符，prompt-sync 三份一致），test/entry.test.ts 与 test/server.test.ts 的断言同步改。保留的约束：复用操作员已有隧道优先、只发布单个文件不发布整个共享目录、server 绑回环、传完（含失败）必须杀 cloudflared、公告 URL 当凭据、429 或宿主拉不回时退回分片 PUT、不在宿主开第二个文件服务器。证据边界：本机 cloudflared 实测回 429 Tunnelstore request failed（2026-12-02），宿主侧 GET 这一半没有真机证据，提示词已写明失败回退，不把它写成唯一路径。"
+  source: "操作者裁决 + 本机 cloudflared 429 实测 + src/instructions.ts/README.md/README_ZN.md（2026-12-02）"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-02T09:56:46
+  kind: reversal
+  summary: "纠正本日两条结论：(1)『本机 cloudflared 起 quick tunnel 回 429』是单次样本——09:55 重试同一二进制在 4 秒内拿到 https://reverse-vancouver-posters-smithsonian.trycloudflare.com；(2)『宿主 curl 回 trycloudflare.com 报证书错误』这次未复现——端到端探针（调用方 python3 -m http.server 绑回环 + 自己的 cloudflared quick tunnel，宿主 curl 取回 2 MB 随机文件）exit 0、sha256 逐字节一致（33211f7ce0…）。429 仍是已知失败形态，提示词里的回退保留。方法 2 的宿主侧 GET 这一半从『无真机证据』升级为实测通过，但只在这一台机器、一次 quick tunnel、2 MB 文件上验过；大文件量级与跨机器仍无数据。"
+  source: "本机 /tmp/opencode/reverse-e2e.sh（2026-12-02 09:55）+ 直接 cloudflared 重试"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-08T11:47:53
+  kind: decision
+  summary: "按第一性原理重排传输提示词（src/instructions.ts + 两份 README，三份逐字一致 5128 字符）：块大小写成可执行口径 min(edge cap, measured speed × timeout ÷ 2)，先 curl -w '%{speed_download}' 测速再 split；反向发布从并列主路降级为分块方案的下载方向变体（curl -C - 原生续传），并写明它买的是可续传与无边缘上限、不是速度（222 KB/s、12 MB/54 s 实测）。补上调用方获取 cloudflared 的步骤。四条边界（回环绑定、传完杀进程、URL 当凭据、失败退回共享）与 429 回退保留。测试断言同步，定向 58/58、全套 282 pass / 2 项既有版本守卫失败、lint 干净。"
+  source: "操作者『按这个方向调整』+ 第一性原理结论 + /tmp/opencode/prompt-sync.ts 校验（2026-12-02）"
   affects: [a2a-mcp-bridge]
