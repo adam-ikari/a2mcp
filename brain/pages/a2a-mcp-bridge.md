@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [omp, extension, mcp]
 created: "2026-09-10T09:16:34"
-updated: "2026-12-08T11:47:53"
+updated: "2026-12-08T14:01:57"
 ---
 
 <!-- compiled_truth -->
@@ -1337,4 +1337,10 @@ baseUrl 选 `http://a2mcp.invalid/v1`（RFC 6761 保留域），不是 `127.0.0.
   kind: decision
   summary: "按第一性原理重排传输提示词（src/instructions.ts + 两份 README，三份逐字一致 5128 字符）：块大小写成可执行口径 min(edge cap, measured speed × timeout ÷ 2)，先 curl -w '%{speed_download}' 测速再 split；反向发布从并列主路降级为分块方案的下载方向变体（curl -C - 原生续传），并写明它买的是可续传与无边缘上限、不是速度（222 KB/s、12 MB/54 s 实测）。补上调用方获取 cloudflared 的步骤。四条边界（回环绑定、传完杀进程、URL 当凭据、失败退回共享）与 429 回退保留。测试断言同步，定向 58/58、全套 282 pass / 2 项既有版本守卫失败、lint 干净。"
   source: "操作者『按这个方向调整』+ 第一性原理结论 + /tmp/opencode/prompt-sync.ts 校验（2026-12-02）"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-08T14:01:57
+  kind: evidence
+  summary: "双隧道/双向实测（2026-12-08，本机，dufs + quick tunnel，8 MB 随机文件，哈希均一致）：下行 GET 稳定在 0.218–0.222 MB/s（35.0/34.4 s），与 v0.11.0 的 0.226–0.259 MB/s 一致；同一隧道同时 GET+PUT 时两者各自保持（GET 0.218、PUT 0.322），未观察到互相挤占；两条隧道时 GET 仍 0.213 MB/s，下行不因隧道条数提升。上行 PUT 单次波动大（0.326 / 0.322 / 0.891 MB/s），单次样本不能归因于双隧道，v0.11.0 的干净读数本就是 1.3–1.4 MB/s。另：quick tunnel provisioning 的 429 今日又出现两次（重试后成功），双隧道要两次 provisioning，撞 429 的面更大。结论：双向传输可并行，但双隧道不提升单方向速度，下行约 0.22 MB/s 是路径瓶颈。"
+  source: "/tmp/opencode/dual-tunnel.sh、/tmp/opencode/get-recheck.sh（2026-12-08）"
   affects: [a2a-mcp-bridge]
