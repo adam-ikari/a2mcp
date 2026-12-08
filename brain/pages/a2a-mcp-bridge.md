@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [omp, extension, mcp]
 created: "2026-09-10T09:16:34"
-updated: "2026-12-08T14:01:57"
+updated: "2026-12-08T15:32:01"
 ---
 
 <!-- compiled_truth -->
@@ -1343,4 +1343,10 @@ baseUrl 选 `http://a2mcp.invalid/v1`（RFC 6761 保留域），不是 `127.0.0.
   kind: evidence
   summary: "双隧道/双向实测（2026-12-08，本机，dufs + quick tunnel，8 MB 随机文件，哈希均一致）：下行 GET 稳定在 0.218–0.222 MB/s（35.0/34.4 s），与 v0.11.0 的 0.226–0.259 MB/s 一致；同一隧道同时 GET+PUT 时两者各自保持（GET 0.218、PUT 0.322），未观察到互相挤占；两条隧道时 GET 仍 0.213 MB/s，下行不因隧道条数提升。上行 PUT 单次波动大（0.326 / 0.322 / 0.891 MB/s），单次样本不能归因于双隧道，v0.11.0 的干净读数本就是 1.3–1.4 MB/s。另：quick tunnel provisioning 的 429 今日又出现两次（重试后成功），双隧道要两次 provisioning，撞 429 的面更大。结论：双向传输可并行，但双隧道不提升单方向速度，下行约 0.22 MB/s 是路径瓶颈。"
   source: "/tmp/opencode/dual-tunnel.sh、/tmp/opencode/get-recheck.sh（2026-12-08）"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-08T15:32:01
+  kind: evidence
+  summary: "续传到完成的完整实测（2026-12-08，本机，dufs 0.46.0 + quick tunnel，12 MB 随机文件）：每次 curl --max-time 5 强制中断，按 Range 续传，15 次调用后服务端回 416，拼合文件 sha256 与源一致（55d48ab3…）。此前只验证过单次 Range 有效，这次是『断多次仍拼得完整』。另测 429 频率：连续 6 次 quick tunnel provisioning 全部成功（0 次 429），与 12-02、12-08 早先观察到的间歇 429 合并看，429 是限流而非常态，提示词里的失败回退保留即可。"
+  source: "/tmp/opencode/resume-to-complete.sh + 连续 6 次 cloudflared 尝试（2026-12-08）"
   affects: [a2a-mcp-bridge]
