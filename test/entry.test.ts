@@ -446,22 +446,27 @@ describe("the a2mcp command", () => {
 		expect(out).toContain("What you run there stays there");
 		expect(out).toContain("Files move over the bridge's own WebDAV route");
 		expect(out).toContain("Use an existing WebDAV client");
-		// An agent read the share as download-only and opened a reverse tunnel to
-		// push a file. The prompt has to say the share goes both ways, that the
-		// existing tunnel is reused, and that a reverse one is not the exit.
+		// The share goes both ways, and the operator's existing tunnel is reused
+		// first. Publishing from one's own side is now allowed, but only with its
+		// bounds: loopback bind, closing the child, and the URL treated as a secret.
 		expect(out).toContain("The share is bidirectional");
-		expect(out).toContain("do not expose your own machine");
 		expect(out).toContain("the operator's existing tunnel");
-		expect(out).toContain("not a reverse tunnel");
+		expect(out).toContain("publish the file from your own side");
+		expect(out).toContain("bind the server to loopback only");
+		expect(out).toContain("kill the cloudflared process");
+		expect(out).toContain("treat the announced URL as a credential");
+		expect(out).toContain("429 Tunnelstore request failed");
 		expect(out).toContain("curl -fL -C -");
 		// The edge in front of a public URL has its own cap; the prompt has to say so.
 		expect(out).toContain("request body over 100 MB");
-		expect(out).toContain("split -b 64m");
+		expect(out).toContain("speed × your timeout ÷ 2");
 		expect(out).not.toContain("a2mcp-proxy.mjs");
 		expect(out).toContain("One share at a time");
-		// The one exit is the operator's: a tunnel the caller opens itself is not
-		// behind the bridge's token, so the prompt has to say not to.
-		expect(out).toContain("Do not start your own tunnel or second file server");
+		// What stays forbidden is a second file server on the host and publishing
+		// the whole share directory; a single file from the caller's own side is the
+		// new bounded exit.
+		expect(out).toContain("Do not open a second file server on the host");
+		expect(out).toContain("do not publish the whole share directory");
 		expect(out).not.toContain("xfer_get");
 		expect(out).not.toContain("xfer_put");
 		expect(out).toContain("never paste megabytes into a command.");

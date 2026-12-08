@@ -141,10 +141,11 @@ describe("server protocol", () => {
 			expect(guide).toContain("takes a hashline patch");
 			expect(guide).toContain("https://github.com/adam-ikari/a2mcp");
 			expect(guide).toContain("The share is bidirectional");
-			expect(guide).toContain("not a reverse tunnel");
+			expect(guide).toContain("publish the file from your own side");
+			expect(guide).toContain("429 Tunnelstore request failed");
 			expect(guide).toContain("do not install packages, create environments, or compile");
 			expect(guide).not.toContain("adb");
-			expect(guide).toContain("Do not start your own tunnel or second file server");
+			expect(guide).toContain("Do not open a second file server on the host");
 			expect(guide).not.toContain(TOKEN);
 			// English: the reader is the model on the other side.
 			expect(guide).not.toMatch(/\p{Script=Han}/u);
