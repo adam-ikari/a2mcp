@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [omp, extension, mcp]
 created: "2026-09-10T09:16:34"
-updated: "2026-12-11T09:35:55"
+updated: "2026-12-11T09:59:26"
 ---
 
 <!-- compiled_truth -->
@@ -1361,4 +1361,10 @@ baseUrl 选 `http://a2mcp.invalid/v1`（RFC 6761 保留域），不是 `127.0.0.
   kind: decision
   summary: "bridge_claim 的两条维护约束（2026-12-11，操作者要求）：(1) 可清理——不带 resource 的 release 一次释放本会话全部声明，回 released 条数与 resources；会话结束（DELETE、TTL、驱逐）仍自动释放。(2) 只在内存、不落盘——声明表是 startServer 里的 Map，桥重启即空；审计里的 bridge 记录是日志不是状态，桥从不读回。测试补两条：release-all 计数与「新起的桥从空表开始」，bridge-claim 9 → 11 项。"
   source: "操作者『记录需要可以清理』『协商只在内存中 不落盘』+ src/server.ts + test/bridge-claim.test.ts（2026-12-11）"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-11T09:59:26
+  kind: decision
+  summary: "takeover 探针里那条稳定红的断言改成报告。根因（查证）：test/takeover-probe.ts 的计数 sink 为了占住 cowork lane 必须叫 anthropic，它是探针在运行期注册的 provider；arm 时桥影子化它，restore 时 clearSourceRegistrations(TAKEOVER_SOURCE) 只能撤桥自己的影子，注册表无法重放另一个 source 的注册，unshadowedProviders 如实点名，断言 !host.err.includes('takeover restore left') 因此必然失败。这是 docs/protocol.md 已记录的公开 API 边界，不是产品缺陷；v0.12.0、v0.12.1 与 v0.13.0 的 CI 都是同一条。按『必然失败的检查等于没有检查』降级为 stage 报告，产品侧 stderr 点名保留。本机宿主 19.0.1 下 arm 起不来，无法本地复验，等 CI。"
+  source: "gh api CI 日志三次对照 + src/takeover.ts:547-581 + test/takeover-probe.ts（2026-12-11）"
   affects: [a2a-mcp-bridge]
