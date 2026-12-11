@@ -148,7 +148,8 @@ providers:
 
 - `instructions` 是给远端 agent 的完整用法说明，原文在 `src/instructions.ts`，每次 `initialize` 原样返回；`/a2mcp prompt` 打印的是同一段，两处不会各写一份。客户端把 instructions 交给模型，操作员就不必再贴提示词；不显示它的客户端照旧可以用 `/a2mcp prompt`。这段不带 URL 也不带 token——那两样进远程客户端的 `mcp.json`。
 - `protocolVersion` **恒为** `2025-11-25`：服务器只说一个版本，不回显请求值（请求 `1999-01-01` 也得到 `2025-11-25`）。
-- `params` 其余内容被忽略。
+- `params` 其余内容被忽略，两处例外：`clientInfo`（标准字段，`{name, version}`）记在该会话上，用于给声明和日志归因；`params._meta.a2mcp.claims`（字符串数组，最多 16 条）在建立会话时按 `bridge_claim` 同一张表声明资源，结果出现在回包 `_meta["a2mcp/claims"]` 里，冲突的条目带 `granted: false` 与 `holder`。
+- 回包 `_meta["a2mcp/session"]` 是 `{ sid, client }`：桥认为你是谁。`client` 是客户端自己报的，没报就是 `null`。
 - 响应头 `mcp-session-id` 即新会话 id。
 
 ### `ping`
@@ -161,7 +162,7 @@ providers:
 
 - **无 `nextCursor`**：单页返回全量（宿主 omp 客户端的分页循环在缺省游标时正常终止）。
 - `inputSchema` 为 JSON Schema 2020-12（由宿主工具的 typebox schema 经 `toolWireSchema` 导出）。
-- 内容 = 宿主 `Main` 会话的工具注册表（`AgentSession.getAllToolInfos()`——宿主也正是用它接出 `pi.getAllTools()`），**原样透传不过滤**：含 `hidden` 工具，也含宿主当前对自己模型禁用的工具。**目录 = 宿主注册表逐字 + 桥自己的三个名字（`xfer_share` / `xfer_status` / `xfer_stop`，见下），没有别的**；桥也不解释权限——语义详见 README「安全与边界」。目录、暴露门与执行读同一份注册表，所以「列出来却调不动」只剩两次读之间工具被注销这一种情形。没有活的 `Main` 时（parked/aborted 到端口释放之间那一段）退回入口那份 `pi` 的视图，而不是报出一份宿主其实并没有的空目录
+- 内容 = 宿主 `Main` 会话的工具注册表（`AgentSession.getAllToolInfos()`——宿主也正是用它接出 `pi.getAllTools()`），**原样透传不过滤**：含 `hidden` 工具，也含宿主当前对自己模型禁用的工具。**目录 = 宿主注册表逐字 + 桥自己的四个名字（`xfer_share` / `xfer_status` / `xfer_stop` / `bridge_claim`，见下），没有别的**；桥也不解释权限——语义详见 README「安全与边界」。目录、暴露门与执行读同一份注册表，所以「列出来却调不动」只剩两次读之间工具被注销这一种情形。没有活的 `Main` 时（parked/aborted 到端口释放之间那一段）退回入口那份 `pi` 的视图，而不是报出一份宿主其实并没有的空目录
 - 请求可带 `params.cursor`，被忽略。
 
 ### 桥自己的工具：`xfer_*`
@@ -192,6 +193,19 @@ providers:
 **`xfer_status`** — 无参数。有共享：`{"serving": true, "path", "port", "url", "publicUrl", "route", "startedAt", "expiresAt"}`；没有：`{"serving": false}`。`publicUrl` 与 `xfer_share` 同一份读法：隧道开着就是那条公网地址，关着是 `null`。
 
 **`xfer_stop`** — 无参数。有共享：`{"stopped": true, "path"}`；没有：`{"stopped": false, "note": "nothing was shared"}`，没共享也不报错。
+
+### 桥自己的工具：`bridge_claim`
+
+参数 `{ action, resource?, note? }`，`action` 为 `claim` / `release` / `list`。它管理的是「哪个会话声明在用哪份共享资源」这张表（`src/leases.ts`），供多个客户端同时调试同一个宿主时互相避让：资源名是调用方自己的约定，桥认得常用的几个（`device`、`xfer`、`tunnel`、`host-llm`、`incognito`），`file:<绝对路径>` 表示一条路径。
+
+- **它不是锁，也不阻断。** `claim` 撞上别的会话持有的资源时回 `{"granted": false, "resource", "holder": {"sid", "since", "note"?, "client"}}`，调用照常继续；调用方自己决定等、轮询还是换用别的。桥不接管这台机器的执行权，再加一把锁就是第二个权威。
+- `claim` 成功（或对同一资源重复 claim）回 `granted: true`；重复 claim 不刷新 `since`，只更新 `note`。
+- `release` 只能释放自己持有的；别人持有时回 `released: false` 与那个 `holder`。
+- `list` 回 `{"claims": [{"resource", "sid", "since", "note"?, "client"}]}`，按 `since` 升序。
+- `client` 是持有者会话在 `initialize` 时自报的名字（或 `null`）——两个客户端都叫同一个名字时，靠 `sid` 区分。
+- 会话结束（`DELETE` 或空闲过期、被驱逐）自动释放该会话持有的全部资源。
+- 每次 claim / release 写一条 `tool: "bridge"`、`phase: "event"` 的审计，`args` 带 `resource`、`granted` / `released`、持有者 `sid` 与 `client`。
+- 没有会话（缺 `mcp-session-id`）时协议层先拒（400）；参数错误回 `200` + `isError: true`。
 
 ### 调用方一侧：现成的 WebDAV 客户端
 

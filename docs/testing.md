@@ -5,7 +5,7 @@
 | 命令 | 类型 | 需要本机 omp | 预期输出 |
 | --- | --- | --- | --- |
 | `bun run test:tree` | 仓库形状核验，3 项，无依赖 | 否 | `tree-probe: repo shape OK` |
-| `bun test` | 单测（自动发现 `test/*.test.ts`） | 否 | 281 pass / 0 fail（18 文件） |
+| `bun test` | 单测（自动发现 `test/*.test.ts`） | 否 | 299 pass / 2 fail（20 文件；那 2 项是版本守卫，pin 与本机 `node_modules`/宿主不一致时如实红） |
 | `bun run test:registry` | 真实模型注册表核验，28 项，秒级 | 否 | `registry probe: all assertions met` |
 | `bun run test:obtain` | 外部二进制获取核验，41 项，dufs 与 cloudflared 真下载 | 否 | `PASS — target <平台>, dufs <钉值>, cloudflared <钉值>` |
 | `bun run test:tunnel-xfer` | 文件传输 × 隧道，10 项（同一条 origin 上：`/xfer/` 路由、PUT + PATCH 追加、真 cloudflared 的公告），约 10 秒，第 4 节等 cloudflared announce 时更久 | 否 | `PASS — tunnel + file transfer, one origin` |
@@ -201,6 +201,10 @@
 夹具那只能当 dufs 的脚本得写成带 shebang 的可执行文件，因为 `xfer.dufs` 是一个程序名而不是一行 shell：第一版把 `bun <file>` 整串塞进名字里，spawn 就去找一个文件名等于这整串字符的东西。就绪那一探也踩过一次：它问的是带前缀的根，那是一个目录，回的是 listing 而不是文件，当文件读会抛，抛出来的 500 让就绪循环一路等下去。
 
 `xfer_stop` 那条钉的是一个真发生过的死法：`close` 发完 SIGTERM 先 await 了一次才订阅子进程的 exit，而 dufs 应 SIGTERM 只要几毫秒，事件在有人听之前就发完了，那个 await 永远不返回，于是 `xfer_stop` 挂在一个其实已经关掉的共享上。开窗的那次 await 是隧道拆除，现在没有了；留下断言的是 kill 与订阅仍然相邻，判据是返回耗时低于 2 秒——超过 2 秒就是 SIGKILL 兜底在替它说话，那不算听见。TTL 那条同样不猜时长：模块里那个 `setTimeout` 的处理函数要杀一个子进程，假时钟杀不了它，所以断言等的是处理函数自己写下的那条记录。
+
+## 客户端声明与协商（`test/leases.test.ts` 8 项 / `test/bridge-claim.test.ts` 9 项）
+
+两个客户端同时调试一个宿主时，桥要记得谁声明在用哪份共享资源。`test/leases.test.ts` 测纯逻辑：冲突时报持有者、重复 claim 不刷新 `since`、release 只释放自己的、会话结束带走它持有的全部、`list` 按 `since` 排序、空资源名拒绝。`test/bridge-claim.test.ts` 起真桥开两个 MCP 会话：`bridge_claim` 排在宿主目录最后；`initialize` 记下 `clientInfo` 并在 `_meta["a2mcp/session"]` 回显；`_meta.a2mcp.claims` 的冲突条目带 `granted: false` 与第一个持有者的 `sid`/`client`；第二个客户端的 claim 被拒但不报错；release 后等待者的下一次 claim 成功；`DELETE` 会话后租约释放；`list` 带持有者；无会话被协议层拒（400）；参数错误是 `isError` 而不是抛错。它不是锁：冲突只报告，不阻断。
 
 ## 文件传输 × 隧道（`test/tunnel-xfer-probe.ts`，10 项）
 

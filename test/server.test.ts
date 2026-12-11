@@ -289,8 +289,10 @@ describe("server protocol", () => {
 			const sid = await init(base);
 			const res = await post(base, { jsonrpc: "2.0", id: 2, method: "tools/list" }, { ...AUTH, "mcp-session-id": sid });
 			expect(res.status).toBe(200);
-			const body = (await res.json()) as { result: { tools: unknown[]; nextCursor?: unknown } };
-			expect(body.result.tools.length).toBe(3);
+			const body = (await res.json()) as { result: { tools: Array<{ name: string }>; nextCursor?: unknown } };
+			// The host's three stubs, then the bridge's own claim tool.
+			expect(body.result.tools.length).toBe(4);
+			expect(body.result.tools[3].name).toBe("bridge_claim");
 			expect("nextCursor" in body.result).toBe(false);
 		});
 	});

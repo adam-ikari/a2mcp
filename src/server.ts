@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { auditHostLlm } from "./audit.ts";
+import { auditBridge, auditHostLlm } from "./audit.ts";
 import { authorize } from "./auth.ts";
 import type { BridgeConfig } from "./config.ts";
 import { BRIDGE_INSTRUCTIONS } from "./instructions.ts";
+import { createLeases } from "./leases.ts";
 import type { HostLlmState } from "./takeover.ts";
 
 export type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -123,8 +124,59 @@ interface JsonRpcRequest {
 		protocolVersion?: string;
 		name?: string;
 		arguments?: unknown;
+		/** Standard MCP field: the client names itself. Kept for attribution. */
+		clientInfo?: { name?: unknown; version?: unknown };
+		/** Extension fields a client may send; `a2mcp` carries the bridge's own. */
+		_meta?: Record<string, unknown>;
 	};
 }
+
+/** One MCP session as the bridge remembers it. */
+interface SessionEntry {
+	/** Last seen, in ms; the TTL is measured from here. */
+	ts: number;
+	/** What the client called itself at `initialize`, when it said anything. */
+	client?: { name: string; version?: string };
+}
+
+/**
+ * What a client can declare about itself on `initialize`, under
+ * `params._meta["a2mcp"]`. Everything is optional: a client that says nothing
+ * is a client that declared nothing, and the token still works.
+ */
+interface ClientDeclaration {
+	/** Resource names it intends to use; same vocabulary as `bridge_claim`. */
+	claims?: string[];
+}
+
+function readClientInfo(params: JsonRpcRequest["params"]): SessionEntry["client"] {
+	const raw = params?.clientInfo;
+	if (raw === undefined || typeof raw.name !== "string" || raw.name.trim() === "") return undefined;
+	const name = raw.name.trim().slice(0, 100);
+	const version = typeof raw.version === "string" ? raw.version.trim().slice(0, 50) : undefined;
+	return version === undefined || version === "" ? { name } : { name, version };
+}
+
+/** Same ceiling as every other note the bridge keeps: one line, readable. */
+const MAX_NOTE = 200;
+/** How many resources one client may declare at `initialize`; the rest go through `bridge_claim`. */
+const MAX_DECLARED = 16;
+
+/** The bridge's own tool: declaring shared resources, not running anything on the host. */
+const CLAIM_TOOL: McpTool = {
+	name: "bridge_claim",
+	description:
+		"Declare which shared bridge resource this session is using, so a second client debugging the same host does not silently step on it. Resources: `device` (the host itself), `xfer` (the file share), `tunnel`, `host-llm`, `incognito`, or `file:<absolute path>`. A conflicting claim is not blocked: the reply names the holder, so you can wait and retry.",
+	inputSchema: {
+		type: "object",
+		properties: {
+			action: { type: "string", enum: ["claim", "release", "list"] },
+			resource: { type: "string", description: "What you are using, e.g. `device`, `xfer`, `file:/data/local/tmp`." },
+			note: { type: "string", description: "What you are doing with it; shown to whoever reads the claim." },
+		},
+		required: ["action"],
+	},
+};
 
 function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
 	return new Response(JSON.stringify(body), {
@@ -174,10 +226,68 @@ export async function startServer(
 	cfg: BridgeConfig,
 	deps: BridgeDeps,
 ): Promise<{ port: number; fellBack: boolean; stop(): void }> {
-	// mcp-session-id -> last-seen timestamp. Dynamic membership + per-entry
-	// timestamps, hence Map.
-	const sessions = new Map<string, number>();
+	// mcp-session-id -> last-seen timestamp and what the client called itself.
+	// Dynamic membership + per-entry timestamps, hence Map.
+	const sessions = new Map<string, SessionEntry>();
 	const now: () => number = deps.now ?? Date.now;
+	// Which session declared which shared resource. Not a lock: a claim is
+	// reported to the next caller, who decides whether to wait (src/leases.ts).
+	const leases = createLeases(now);
+
+	/** The client name behind a session id, for attributing a claim. */
+	function clientOf(sid: string): SessionEntry["client"] {
+		return sessions.get(sid)?.client;
+	}
+
+	/** A holder as a reply shows it: the session, when it started, and who it is. */
+	function holderOut(h: { sid: string; since: number; note?: string } | null): Record<string, unknown> | null {
+		if (h === null) return null;
+		return {
+			sid: h.sid,
+			since: new Date(h.since).toISOString(),
+			...(h.note === undefined ? {} : { note: h.note }),
+			client: clientOf(h.sid) ?? null,
+		};
+	}
+
+	function textOut(v: unknown, isError = false): { content: McpContent[]; isError: boolean } {
+		return { content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v) }], isError };
+	}
+
+	/**
+	 * `bridge_claim` itself. It runs here rather than in the host because the
+	 * thing it reads is the bridge's own session table: the host knows nothing
+	 * about which MCP session declared what.
+	 */
+	async function claim(args: unknown, sid: string | null): Promise<{ content: McpContent[]; isError: boolean }> {
+		if (sid === null) return textOut("bridge_claim needs a session: send the mcp-session-id header", true);
+		const a = (args ?? {}) as { action?: unknown; resource?: unknown; note?: unknown };
+		const action = typeof a.action === "string" ? a.action : "";
+		const note = typeof a.note === "string" ? a.note.slice(0, MAX_NOTE) : undefined;
+		if (action === "list") {
+			const claims = leases.list().map((l) => ({ resource: l.resource, ...holderOut(l) }));
+			return textOut({ claims });
+		}
+		if (action !== "claim" && action !== "release") {
+			return textOut("action must be one of claim, release, list", true);
+		}
+		if (typeof a.resource !== "string" || a.resource.trim() === "") {
+			return textOut("resource is required for claim and release", true);
+		}
+		const resource = a.resource.trim();
+		if (action === "claim") {
+			const r = leases.claim(sid, resource, note);
+			await auditBridge(
+				"claim",
+				{ resource, granted: r.granted, holder: r.holder.sid, client: clientOf(r.holder.sid) ?? null },
+				null,
+			);
+			return textOut({ granted: r.granted, resource, holder: holderOut(r.holder) });
+		}
+		const r = leases.release(sid, resource);
+		await auditBridge("release", { resource, released: r.released, holder: r.holder?.sid ?? null }, null);
+		return textOut({ released: r.released, resource, holder: holderOut(r.holder) });
+	}
 
 	/**
 	 * The session id this bridge actually issued, or `null` when the header does not
@@ -195,26 +305,32 @@ export async function startServer(
 	 */
 	function issuedSession(raw: string | null): string | null {
 		if (raw === null || raw === "") return null;
-		const ts = sessions.get(raw);
-		if (ts === undefined || now() - ts > SESSION_TTL_MS) {
-			if (ts !== undefined) sessions.delete(raw);
+		const entry = sessions.get(raw);
+		if (entry === undefined || now() - entry.ts > SESSION_TTL_MS) {
+			if (entry !== undefined) dropSession(raw);
 			return null;
 		}
-		sessions.set(raw, now());
+		entry.ts = now();
 		return raw;
+	}
+
+	/** Forget a session and everything it declared. One exit, so no lease outlives its holder. */
+	function dropSession(sid: string): void {
+		sessions.delete(sid);
+		leases.releaseSession(sid);
 	}
 
 	/** Evict the least-recently-seen session so the map stays bounded. */
 	function evictOldest(): void {
 		let oldestSid: string | null = null;
 		let oldestTs = Infinity;
-		for (const [k, t] of sessions) {
-			if (t < oldestTs) {
-				oldestTs = t;
+		for (const [k, s] of sessions) {
+			if (s.ts < oldestTs) {
+				oldestTs = s.ts;
 				oldestSid = k;
 			}
 		}
-		if (oldestSid !== null) sessions.delete(oldestSid);
+		if (oldestSid !== null) dropSession(oldestSid);
 	}
 
 	/**
@@ -405,7 +521,7 @@ export async function startServer(
 					return json(405, { error: `${url.pathname} accepts POST only` });
 				}
 				const sid = req.headers.get("mcp-session-id");
-				if (sid) sessions.delete(sid);
+				if (sid) dropSession(sid);
 				return new Response(null, { status: 204 });
 			}
 
@@ -436,12 +552,12 @@ export async function startServer(
 				if (sid === null) {
 					return json(400, { jsonrpc: "2.0", id, error: { code: -32000, message: "missing mcp-session-id" } });
 				}
-				const ts = sessions.get(sid);
-				if (ts === undefined || now() - ts > SESSION_TTL_MS) {
-					if (ts !== undefined) sessions.delete(sid);
+				const entry = sessions.get(sid);
+				if (entry === undefined || now() - entry.ts > SESSION_TTL_MS) {
+					if (entry !== undefined) dropSession(sid);
 					return json(404, { jsonrpc: "2.0", id, error: { code: -32000, message: "unknown session" } });
 				}
-				sessions.set(sid, now());
+				entry.ts = now();
 			}
 
 			// Notifications: no id, no result.
@@ -455,7 +571,21 @@ export async function startServer(
 					// Abandoned clients never come back to be purged, so bound the
 					// map: evict least-recently-seen before inserting.
 					if (sessions.size >= MAX_SESSIONS) evictOldest();
-					sessions.set(newSid, now());
+					const client = readClientInfo(rpc.params);
+					sessions.set(newSid, client === undefined ? { ts: now() } : { ts: now(), client });
+					// A declaration on initialize is a claim like any other: same table,
+					// same reporting. What it grants is nothing -- the caller still has
+					// to read `heldBy` and decide.
+					const meta = rpc.params?._meta as { a2mcp?: ClientDeclaration } | undefined;
+					const declaredRaw: unknown = meta?.a2mcp?.claims;
+					const declared: unknown[] = Array.isArray(declaredRaw) ? declaredRaw : [];
+					const claims = declared
+						.filter((c): c is string => typeof c === "string" && c.trim() !== "")
+						.slice(0, MAX_DECLARED)
+						.map((c) => {
+							const r = leases.claim(newSid, c.trim());
+							return { resource: c.trim(), granted: r.granted, holder: holderOut(r.holder) };
+						});
 					return json(
 						200,
 						{
@@ -472,6 +602,13 @@ export async function startServer(
 								// the only place the endpoint can explain itself to an agent
 								// the operator never handed a prompt to.
 								instructions: BRIDGE_INSTRUCTIONS,
+								// Who the bridge thinks you are, and how your declarations
+								// landed. `client` is what you sent, echoed; claims name the
+								// holder when one lost.
+								_meta: {
+									"a2mcp/session": { sid: newSid, client: client ?? null },
+									...(claims.length > 0 ? { "a2mcp/claims": claims } : {}),
+								},
 							},
 						},
 						{ "mcp-session-id": newSid },
@@ -481,11 +618,17 @@ export async function startServer(
 					return json(200, { jsonrpc: "2.0", id, result: {} });
 				case "tools/list": {
 					const tools = await deps.getTools();
-					return json(200, { jsonrpc: "2.0", id, result: { tools } });
+					// The bridge's own tool is appended after the host's registry:
+					// it runs here, not on the host, so it is not the host's to list.
+					return json(200, { jsonrpc: "2.0", id, result: { tools: [...tools, CLAIM_TOOL] } });
 				}
 				case "tools/call": {
 					const name = rpc.params?.name ?? "";
 					const args = rpc.params?.arguments;
+					if (name === CLAIM_TOOL.name) {
+						const r = await claim(args, sid);
+						return json(200, { jsonrpc: "2.0", id, result: r });
+					}
 					try {
 						const r = await deps.callTool(name, args, sid);
 						return json(200, { jsonrpc: "2.0", id, result: { content: r.content, isError: r.isError } });

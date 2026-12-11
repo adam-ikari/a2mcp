@@ -436,7 +436,10 @@ describe("/xfer at the dispatch order", () => {
 			headers: { "content-type": "application/json", ...AUTH, "mcp-session-id": sid ?? "" },
 			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
 		});
-		expect(((await list.json()) as { result: { tools: unknown[] } }).result.tools).toEqual([]);
+		// The host's registry is empty here; the one tool is the bridge's own
+		// claim tool, which runs on this side and never reaches the file server.
+		const tools = ((await list.json()) as { result: { tools: Array<{ name: string }> } }).result.tools;
+		expect(tools.map((t) => t.name)).toEqual(["bridge_claim"]);
 		expect(seen.length).toBe(0);
 	});
 });
