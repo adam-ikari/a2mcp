@@ -200,7 +200,8 @@ providers:
 
 - **它不是锁，也不阻断。** `claim` 撞上别的会话持有的资源时回 `{"granted": false, "resource", "holder": {"sid", "since", "note"?, "client"}}`，调用照常继续；调用方自己决定等、轮询还是换用别的。桥不接管这台机器的执行权，再加一把锁就是第二个权威。
 - `claim` 成功（或对同一资源重复 claim）回 `granted: true`；重复 claim 不刷新 `since`，只更新 `note`。
-- `release` 只能释放自己持有的；别人持有时回 `released: false` 与那个 `holder`。
+- `release` 只能释放自己持有的；别人持有时回 `released: false` 与那个 `holder`。**不带 `resource` 的 `release` 释放本会话的全部声明**，回 `{"released": <条数>, "resources": [...]}`——一次调试跑完用一条调用清理干净。
+- **这张表只在内存里，不落盘**：它是 `startServer` 里的一个 Map（`src/leases.ts`），桥重启即空，没有任何代码从磁盘恢复它。审计里那些 `bridge` 记录是日志，不是状态，桥从不读回。
 - `list` 回 `{"claims": [{"resource", "sid", "since", "note"?, "client"}]}`，按 `since` 升序。
 - `client` 是持有者会话在 `initialize` 时自报的名字（或 `null`）——两个客户端都叫同一个名字时，靠 `sid` 区分。
 - 会话结束（`DELETE` 或空闲过期、被驱逐）自动释放该会话持有的全部资源。

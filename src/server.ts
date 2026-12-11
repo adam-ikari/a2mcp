@@ -271,8 +271,18 @@ export async function startServer(
 		if (action !== "claim" && action !== "release") {
 			return textOut("action must be one of claim, release, list", true);
 		}
+		// A release with no resource drops everything this session holds: one
+		// call to clean up after a debug run, instead of one per resource.
+		if (
+			action === "release" &&
+			(a.resource === undefined || (typeof a.resource === "string" && a.resource.trim() === ""))
+		) {
+			const gone = leases.releaseSession(sid);
+			await auditBridge("release", { resource: null, released: gone.length, holder: sid }, null);
+			return textOut({ released: gone.length, resources: gone.map((g) => g.resource) });
+		}
 		if (typeof a.resource !== "string" || a.resource.trim() === "") {
-			return textOut("resource is required for claim and release", true);
+			return textOut("resource is required for claim", true);
 		}
 		const resource = a.resource.trim();
 		if (action === "claim") {
