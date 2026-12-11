@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [omp, extension, mcp]
 created: "2026-09-10T09:16:34"
-updated: "2026-12-08T15:32:01"
+updated: "2026-12-11T09:25:32"
 ---
 
 <!-- compiled_truth -->
@@ -1349,4 +1349,10 @@ baseUrl 选 `http://a2mcp.invalid/v1`（RFC 6761 保留域），不是 `127.0.0.
   kind: evidence
   summary: "续传到完成的完整实测（2026-12-08，本机，dufs 0.46.0 + quick tunnel，12 MB 随机文件）：每次 curl --max-time 5 强制中断，按 Range 续传，15 次调用后服务端回 416，拼合文件 sha256 与源一致（55d48ab3…）。此前只验证过单次 Range 有效，这次是『断多次仍拼得完整』。另测 429 频率：连续 6 次 quick tunnel provisioning 全部成功（0 次 429），与 12-02、12-08 早先观察到的间歇 429 合并看，429 是限流而非常态，提示词里的失败回退保留即可。"
   source: "/tmp/opencode/resume-to-complete.sh + 连续 6 次 cloudflared 尝试（2026-12-08）"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-11T09:25:32
+  kind: decision
+  summary: "多客户端共享一个桥时的声明与协商（2026-12-11）：新增桥自己的工具 bridge_claim（claim/release/list），资源名为 device、xfer、tunnel、host-llm、incognito 或 file:<绝对路径>，表在 src/leases.ts。initialize 现在记下 clientInfo（此前完全忽略）并在回包 _meta['a2mcp/session'] 回显 {sid, client}；params._meta.a2mcp.claims 可在建会话时声明（最多 16 条），冲突条目回 granted:false 与 holder。判据：它不是锁、不阻断——冲突只报告持有者，调用方自己等待或换资源；桥不接管宿主执行权，再加一把锁就是第二个权威。租约在会话 DELETE、TTL 过期、被驱逐时自动释放。每次 claim/release 写 tool:'bridge' 审计。核验：test/leases.test.ts 8 项、test/bridge-claim.test.ts 9 项（两个真 MCP 会话），全套 299 pass / 2 项既有版本守卫失败、lint 干净。工具面与 initialize 回包变化，按仓库判据占 minor 位。"
+  source: "操作者需求『客户端声明使用了什么 协商使用 两个客户端调试一台手机』+ src/leases.ts + src/server.ts（2026-12-11）"
   affects: [a2a-mcp-bridge]
