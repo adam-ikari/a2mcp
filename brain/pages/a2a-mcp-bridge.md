@@ -5,7 +5,7 @@ category: decision
 status: active
 tags: [omp, extension, mcp]
 created: "2026-09-10T09:16:34"
-updated: "2026-12-11T09:25:32"
+updated: "2026-12-11T09:35:55"
 ---
 
 <!-- compiled_truth -->
@@ -1355,4 +1355,10 @@ baseUrl 选 `http://a2mcp.invalid/v1`（RFC 6761 保留域），不是 `127.0.0.
   kind: decision
   summary: "多客户端共享一个桥时的声明与协商（2026-12-11）：新增桥自己的工具 bridge_claim（claim/release/list），资源名为 device、xfer、tunnel、host-llm、incognito 或 file:<绝对路径>，表在 src/leases.ts。initialize 现在记下 clientInfo（此前完全忽略）并在回包 _meta['a2mcp/session'] 回显 {sid, client}；params._meta.a2mcp.claims 可在建会话时声明（最多 16 条），冲突条目回 granted:false 与 holder。判据：它不是锁、不阻断——冲突只报告持有者，调用方自己等待或换资源；桥不接管宿主执行权，再加一把锁就是第二个权威。租约在会话 DELETE、TTL 过期、被驱逐时自动释放。每次 claim/release 写 tool:'bridge' 审计。核验：test/leases.test.ts 8 项、test/bridge-claim.test.ts 9 项（两个真 MCP 会话），全套 299 pass / 2 项既有版本守卫失败、lint 干净。工具面与 initialize 回包变化，按仓库判据占 minor 位。"
   source: "操作者需求『客户端声明使用了什么 协商使用 两个客户端调试一台手机』+ src/leases.ts + src/server.ts（2026-12-11）"
+  affects: [a2a-mcp-bridge]
+
+- time: 2026-12-11T09:35:55
+  kind: decision
+  summary: "bridge_claim 的两条维护约束（2026-12-11，操作者要求）：(1) 可清理——不带 resource 的 release 一次释放本会话全部声明，回 released 条数与 resources；会话结束（DELETE、TTL、驱逐）仍自动释放。(2) 只在内存、不落盘——声明表是 startServer 里的 Map，桥重启即空；审计里的 bridge 记录是日志不是状态，桥从不读回。测试补两条：release-all 计数与「新起的桥从空表开始」，bridge-claim 9 → 11 项。"
+  source: "操作者『记录需要可以清理』『协商只在内存中 不落盘』+ src/server.ts + test/bridge-claim.test.ts（2026-12-11）"
   affects: [a2a-mcp-bridge]
