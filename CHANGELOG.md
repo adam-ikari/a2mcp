@@ -1,8 +1,17 @@
 # Changelog
 
-首个发布版：`v0.1.0`（git tag 与 GitHub Release）。**安装主路是 `omp install <git-url>`，不发布到 npm** —— 2026-10-20 曾把主路切到包名 `omp install a2mcp`（见那两节），同一天判据改口：不发包，主路回到 git URL；那段切 npm 的尝试记在历史里不重写，包名成为预留形态。可安装的 Release 现在是 `v0.13.0`（2026-12-11，多客户端共用一座桥时有了声明与协商：新工具 `bridge_claim` 声明 `device` / `xfer` / `tunnel` / `host-llm` / `incognito` / `file:<路径>`，冲突只报告持有者不阻断；`initialize` 记录并回显 `clientInfo`，`_meta.a2mcp.claims` 可在建会话时声明；会话结束自动释放，一条不带资源的 release 可一次清空；声明只在内存里，桥重启即空），上一版是 `v0.12.1`（2026-12-08，传输提示词按第一性原理重排：块大小写成 `min(edge cap, speed × timeout ÷ 2)` 的实测口径、反向发布降级为下载方向的可选变体并写明它买到的是可续传不是速度、补上调用方获取 cloudflared 的步骤），再上一版是 `v0.12.0`（2026-12-02，上传失败后 502 回包按共享是否还在分成两类，多出 `code` 与 `retryable` 字段：调用方自己断开上传时不再被误告知「共享关了」、去重开共享，而是直接重发同一请求），再上一版是 `v0.11.1`（2026-11-27，隧道公告不再取到 `api.trycloudflare.com`：`QUICK_URL` 加 `(?!api\.)`，公告、审计与 `publicUrl` 拿到 cloudflared announce 的随机主机名），再上一版是 `v0.11.0`（2026-11-13，`/xfer` 传输逐档实测：隧道下行被限在约 0.23 MB/s、上行 1.3–1.4 MB/s，桥代理没有整包缓冲，也没有可测的每请求开销；新增 `A2MCP_TUNNEL_PROTOCOL` 可把 `--protocol` 传给 cloudflared，未设置时参数不变），再上一版是 `v0.10.4`（2026-10-27，实机测试抓到 `xfer_share` 的 TTL 越过 `setTimeout` 32 位上限会立刻关共享，另修正提示词里 `File not found` 与「只关自己开的」两处说法；`ttlSeconds` 新增上限 2147483 秒），再上一版是 `v0.10.3`（2026-10-26，提示词再压一版，3414 → 2907 字符，行为约束一条没减；协议面与 `v0.10.2` 相同），再上一版是 `v0.10.2`（2026-10-26，提示词按首次调用重写并压短，写明共享双向、隧道复用与参考客户端自行克隆；协议面与 `v0.10.1` 相同），再上一版是 `v0.10.1`（2026-10-26，只在文档与提示词里补上公网隧道路由的 Cloudflare 边缘请求体上限与大文件切片做法；协议面与 `v0.10.0` 相同）：v0.1.0 与 v0.2.0 的 Release 已于 2026-10-16 撤下，`v0.2.1` 那份留着（它装得上，撤一个能用的入口不在那条发布卫生的判据里），历史 tag 全部保留（见 2026-10-16 那一节）。
+首个发布版：`v0.1.0`（git tag 与 GitHub Release）。**安装主路是 `omp install <git-url>`，不发布到 npm** —— 2026-10-20 曾把主路切到包名 `omp install a2mcp`（见那两节），同一天判据改口：不发包，主路回到 git URL；那段切 npm 的尝试记在历史里不重写，包名成为预留形态。可安装的 Release 现在是 `v0.13.1`（2026-12-25，takeover 探针把一条从 v0.12.0 起在 CI 里必然失败的断言降级为 stage 报告：计数 sink 运行期注册的 `anthropic` 在 restore 后无法由注册表的撤销原语重放；产品代码与协议面同 v0.13.0），上一版是 `v0.13.0`（2026-12-11，多客户端共用一座桥时有了声明与协商：新工具 `bridge_claim` 声明 `device` / `xfer` / `tunnel` / `host-llm` / `incognito` / `file:<路径>`，冲突只报告持有者不阻断；`initialize` 记录并回显 `clientInfo`，`_meta.a2mcp.claims` 可在建会话时声明；会话结束自动释放，一条不带资源的 release 可一次清空；声明只在内存里，桥重启即空），再上一版是 `v0.12.1`（2026-12-08，传输提示词按第一性原理重排：块大小写成 `min(edge cap, speed × timeout ÷ 2)` 的实测口径、反向发布降级为下载方向的可选变体并写明它买到的是可续传不是速度、补上调用方获取 cloudflared 的步骤），再上一版是 `v0.12.0`（2026-12-02，上传失败后 502 回包按共享是否还在分成两类，多出 `code` 与 `retryable` 字段：调用方自己断开上传时不再被误告知「共享关了」、去重开共享，而是直接重发同一请求），再上一版是 `v0.11.1`（2026-11-27，隧道公告不再取到 `api.trycloudflare.com`：`QUICK_URL` 加 `(?!api\.)`，公告、审计与 `publicUrl` 拿到 cloudflared announce 的随机主机名），再上一版是 `v0.11.0`（2026-11-13，`/xfer` 传输逐档实测：隧道下行被限在约 0.23 MB/s、上行 1.3–1.4 MB/s，桥代理没有整包缓冲，也没有可测的每请求开销；新增 `A2MCP_TUNNEL_PROTOCOL` 可把 `--protocol` 传给 cloudflared，未设置时参数不变），再上一版是 `v0.10.4`（2026-10-27，实机测试抓到 `xfer_share` 的 TTL 越过 `setTimeout` 32 位上限会立刻关共享，另修正提示词里 `File not found` 与「只关自己开的」两处说法；`ttlSeconds` 新增上限 2147483 秒），再上一版是 `v0.10.3`（2026-10-26，提示词再压一版，3414 → 2907 字符，行为约束一条没减；协议面与 `v0.10.2` 相同），再上一版是 `v0.10.2`（2026-10-26，提示词按首次调用重写并压短，写明共享双向、隧道复用与参考客户端自行克隆；协议面与 `v0.10.1` 相同），再上一版是 `v0.10.1`（2026-10-26，只在文档与提示词里补上公网隧道路由的 Cloudflare 边缘请求体上限与大文件切片做法；协议面与 `v0.10.0` 相同）：v0.1.0 与 v0.2.0 的 Release 已于 2026-10-16 撤下，`v0.2.1` 那份留着（它装得上，撤一个能用的入口不在那条发布卫生的判据里），历史 tag 全部保留（见 2026-10-16 那一节）。
 
 本文按日期倒序分节（组内按依赖顺序）；面向使用者与开发者的变更，纯内部记忆提交（`brain:`）不收录。括号内为 commit 短 sha。已发布的版本有 `## v<版本>` 总览节；未发布的逐日演进全部平铺在上面。
+
+## 2026-12-11 — takeover 探针把已知的注册表边界从断言改成报告
+
+`test/takeover-probe.ts` 的计数 sink 必须叫 `anthropic` 才能占住 cowork lane，而它是探针在运行期注册的 provider。arm 时桥影子化它，restore 时 `clearSourceRegistrations(TAKEOVER_SOURCE)` 只能撤桥自己的影子，注册表无法重放另一个 source 的注册，`unshadowedProviders` 如实点名——断言 `!host.err.includes("takeover restore left")` 从 v0.12.0 起在 CI 里必然失败。这是 `docs/protocol.md` 已记录的公开 API 边界，不是产品缺陷。
+
+- test: `test/takeover-probe.ts` 把这条必然失败的断言改成 stage 报告（`known boundary, not a failure: …`），产品侧 stderr 点名保留；`test:takeover` 34 → 33 项。
+- docs: `docs/testing.md` 同步这个项数与恢复核对的说明；顶部单测计数 299 → 301（v0.13.0 发布时漏改）。
+- 版本位: 只动测试与文档，工具名、回包字段、路由与 v0.13.0 相同；按 patch 进 v0.13.1。
+- 回归（发版前这一遍，2026-12-25）: `bun test` 301 pass / 2 fail、`lint` 干净；2 项失败都在 `versions.test.ts`，本机 `@oh-my-pi/pi-*` 是 18.18.3、宿主 omp 是 19.8.14，均与 pin 18.12.1 不一致；`tsc` 仅余 `bridge.ts` / `takeover.ts` 的预存类型漂移；CI 在 d2a2a82 上 check / host-probes / site 全绿。
 
 ## 2026-12-11 — 多客户端共用一座桥：声明资源，冲突时被告知持有者
 
@@ -549,6 +558,26 @@ pin 是撞上来的一件事：本机宿主自己升到了 18.12.1，`package.js
 - docs: 两份 README 加了一段**给远程 agent 的提示词**（站点「使用指南」页跟着生成）——远程 agent 会拿宿主的工具当自己熟悉的同名工具调，而 `tools/list` 回的是宿主注册表逐字，这台机器的 `edit` 是补丁语法（`[PATH#TAG]` 加 `PUT N.=M:`），实测猜错换来 `File not found`
 - release: 撤下 v0.1.0 与 v0.2.0 的 GitHub Release（`gh release delete`，不加 `--cleanup-tag`），**三个 tag 全留**。v0.2.0 在部分机器上装不上，标成 prerelease 或加一句说明，发布入口里都还留着这个装不上的东西，索性把它和更早那个一起撤掉，可用入口只留 v0.2.1；CHANGELOG 那两节按历史保留，开头补一句现状
 - 回归（18.11.0 上重跑）：`lint` / `tsc` / `bun test` 161/161；`tree` 3 项、`registry` 5490 行（18.10.4 上是 5487）、`smoke`、`hardening` 34 项、`blob` 35 项、`install` 33 项 `PACKAGE OK`、`scenario` 54 步 0 失败、`takeover` 34 项 62.0 秒、审批 `VERDICT: B`
+
+## v0.13.1 — takeover 探针把已知的注册表边界从断言改成报告
+
+**这一版只改 `test/takeover-probe.ts` 与 `docs/testing.md`：把一条从 v0.12.0 起在 CI 里必然红的断言降级为 stage 报告；产品代码、工具名、回包字段与路由和 v0.13.0 相同。** 计数 sink 必须叫 `anthropic` 才能占住 cowork lane，它在运行期注册；restore 时注册表的撤销原语无法重放另一个 source 的注册，`takeover restore left` 因此每次都会点名它。这是 `docs/protocol.md` 记录的公开 API 边界，不是产品缺陷。
+
+- 内容: 见上 2026-12-11 的「takeover 探针把已知的注册表边界从断言改成报告」一节。
+- 边界: 只降级这一条断言；`test/takeover` 的其余恢复断言与产品侧 stderr 点名保留，本次没有在真宿主上重跑，判定依据是 d2a2a82 的 CI 全绿。
+- 升级: `omp install https://github.com/adam-ikari/a2mcp.git` 重装并重启宿主会话，token 与端口不动。协议面与运行时行为同 v0.13.0；这一版只影响测试探针与测试文档。
+- 版本位: 只动测试与文档，按 v0.10.2 / v0.10.3 的先例进 patch 位，v0.13.1。
+- 回归（发版前这一遍，2026-12-25）: `bun test` 301 pass / 2 fail、`lint` 干净；2 项失败都在 `versions.test.ts`，本机 `@oh-my-pi/pi-*` 是 18.18.3、宿主 omp 是 19.8.14，均与 pin 18.12.1 不一致；`tsc` 仅余 `bridge.ts` / `takeover.ts` 的预存类型漂移；CI 在 d2a2a82 上 check / host-probes / site 全绿。
+
+## v0.13.0 — bridge_claim 多客户端声明协商，声明可一次清空、只在内存
+
+**这一版给「多个客户端共用一座桥」加了一层声明与协商：`bridge_claim` 声明在用哪份共享资源，冲突时回持有者而不是静默替换。工具名新增一个，`initialize` 回包多 `_meta`；其余协议面与 v0.12.1 相同。** 两个客户端同时调试同一台手机时，共享槽、隧道、开关、文件路径各自声明，互不踩踏。
+
+- 内容: 见上 2026-12-11 的「多客户端共用一座桥：声明资源，冲突时被告知持有者」一节。
+- 边界: **声明表只在内存里，不落盘**。桥重启即空；冲突不阻断，桥不接管宿主执行权，再加一把锁就是第二个权威。租约随会话结束释放，审计里的 `bridge` 记录是日志不是状态。
+- 升级: `omp install https://github.com/adam-ikari/a2mcp.git` 重装并重启宿主会话，token 与端口不动。旧客户端不受影响——不声明就没有租约，`bridge_claim` 只是目录里多出的一个工具。
+- 版本位: `tools/list` 多一个工具，`initialize` 回包多 `_meta`，调用方经协议拿到的东西变了，按 minor 进 v0.13.0。
+- 回归（发版前这一遍，2026-12-11）: `bun test` 301 pass / 2 fail、`lint` 干净；2 项 `version guard` 因本机 `@oh-my-pi/pi-*` 18.18.3 与宿主 omp 19.0.1 均与 pin 18.12.1 不一致而失败，与本版改动无关；`tsc` 仅余 `bridge.ts` / `takeover.ts` 的预存类型漂移；`test:install` 自包含半程通过（0.13.0，tarball 88,103 B），端到端半程仍因本机 Bun 1.3.14 低于宿主要求的 1.4.4 未跑完。
 
 ## v0.12.1 — 传输提示词按速率算块，反向发布降为变体
 
